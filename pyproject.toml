@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "simplibs-introspection"
-version = "0.1.0"
+version = "0.2.0"
 description = "Introspection and stack-walking utilities for the simplibs ecosystem."
 readme = "README.md"
 license = "MIT"

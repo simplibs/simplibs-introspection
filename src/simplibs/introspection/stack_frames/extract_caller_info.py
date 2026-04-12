@@ -1,56 +1,74 @@
 import inspect
 import os
+from pathlib import Path
 from typing import Any
-
 
 # Strings that are always excluded when searching for a relevant frame.
 # "<" covers Python's dynamic frames such as <string>, <frozen importlib>, etc.
-_ALWAYS_EXCLUDED = ("<",)
+_ALWAYS_EXCLUDED = ("<", "simplibs/introspection")
+
 
 # noinspection PyBroadException
 def extract_caller_info(
-    skip_frames: int = 1,
+    expected_frames: int = 1,
     excluded_patterns: tuple[str, ...] = (),
 ) -> dict[str, Any] | None:
     """
-    Walks the call stack and returns info about the first relevant frame.
+    Walks the call stack and returns info about the requested relevant frame.
 
     Args:
-        skip_frames:        Number of frames to skip from the call site.
-        excluded_patterns:  Strings that, if found anywhere in a file path,
-                            cause that frame to be skipped (e.g. "simple_exception").
+        expected_frames:    Which valid frame to return (1 = first non-excluded).
+        excluded_patterns:  Strings that, if found in a file path, cause that
+                            frame to be skipped (e.g., library internal paths).
 
     Returns:
-        A dictionary with keys file, full_path, line, function — or None on failure.
+        A dictionary with keys: file, full_path, line, function — or None on failure.
     """
-
     try:
-
-        # 1. Load the stack and initialise variables
+        # 1. Load the stack (context=0 is a performance optimization)
         stack = inspect.stack(context=0)
-        excluded = set(_ALWAYS_EXCLUDED + excluded_patterns)
-        start_index = skip_frames + 1
+        if not stack:
+            return None
 
-        # 2. Walk the stack and find the first matching frame
-        for frame_info in stack[start_index:]:
+        # 2. Normalize all excluded patterns to POSIX paths for cross-platform compatibility
+        excluded = set(Path(p).as_posix() for p in (_ALWAYS_EXCLUDED + excluded_patterns))
 
-            # 2.1 Skip if the file path contains any of the excluded strings
-            if any(p in frame_info.filename for p in excluded):
-                continue
+        # 3. Initialize loop variables
+        final_frame = None
+        valid_count = 0
 
-            # 2.2 On a match, build and return the result
+        # 4. Walk the stack (starting from index 1 to skip this utility itself)
+        for frame in stack[1:]:
+            # 4.1 Keep track of the current frame as a fallback "safety net"
+            final_frame = frame
+
+            # 4.2 Normalize the frame path to POSIX for cross-platform matching
+            normalized_path = Path(frame.filename).as_posix()
+
+            # 4.3 Check if the frame's path is in the exclusion list
+            if not any(p in normalized_path for p in excluded):
+
+                # 4.4 Increment the counter of valid (non-excluded) frames
+                valid_count += 1
+
+                # 4.5 Check if we reached the requested frame number
+                if valid_count == expected_frames:
+                    break  # Target found
+
+        # 5. Build and return the result dictionary
+        if final_frame:
             return {
-                "file":      os.path.basename(frame_info.filename),
-                "full_path": frame_info.filename,
-                "line":      frame_info.lineno,
-                "function":  frame_info.function,
+                "file": os.path.basename(final_frame.filename),
+                "full_path": final_frame.filename,
+                "line": final_frame.lineno,
+                "function": final_frame.function,
             }
 
-        # 3. No relevant frame found — return None
         return None
 
-    # If the process raises an exception, return None
     except Exception:
+        # Diagnostic utility must never cause a crash.
+        # It degrades gracefully to None on any error.
         return None
 
 
@@ -58,73 +76,181 @@ _DESIGN_NOTES = """
 # extract_caller_info
 
 ## Purpose
-A diagnostic utility function — determines where in the codebase execution
-originated by walking the call stack and returning info about the first
-relevant frame.
+A diagnostic utility that identifies the origin of execution by walking the 
+call stack and filtering out library internals and Python's dynamic frames.
 
-## Output dictionary
+Returns the first "valid" frame in user code — or the last examined frame 
+as a fallback if no valid frame is found. This ensures the function always 
+returns the most helpful diagnostic information available.
+
+## Output Dictionary
 ```python
 {
-    "file":      "filename.py",        # basename without path
-    "full_path": "/full/path.py",      # absolute path
+    "file":      "main.py",            # filename without path
+    "full_path": "/app/main.py",       # absolute path (platform-native format)
     "line":      42,                   # line number (int)
-    "function":  "function_name",      # function name or "<module>"
+    "function":  "validate_user",      # function name or "<module>"
 }
 ```
 
-## How skip_frames works
-The internal `+1` always skips `extract_caller_info` itself.
-`skip_frames` then skips additional layers of the stack above it:
+## How It Works: The Single-Pass Algorithm
+
+### 1. Filtering vs. Fixed Indexing
+Unlike stack walking based on fixed offsets (e.g., `skip_frames + 1`),
+this function uses **content-based filtering**:
+
+- Each frame is checked against the exclusion list
+- Only frames NOT in the blacklist increment the `valid_count`
+- This ensures `expected_frames=1` ALWAYS returns the first line of user code,
+  regardless of how many internal helper functions sit above it
+
+Example:
 ```
-0  extract_caller_info   ← always skipped (+1)
-1  direct caller         ← skip_frames=0
-2  caller's caller       ← skip_frames=1 (default)
+Stack (bottom to top):
+0  extract_caller_info        ← skipped (index 1 in loop)
+1  library.helper()           ← excluded (in "simplibs/introspection")
+2  library.validate()         ← excluded (in "simplibs/introspection")
+3  user_code.py:main()        ← VALID (valid_count=1) → returned for expected_frames=1
+4  user_code.py:wrapper()     ← VALID (valid_count=2) → returned for expected_frames=2
+
+extract_caller_info(expected_frames=1)  # → Frame 3 (user's main)
+extract_caller_info(expected_frames=2)  # → Frame 4 (caller of main)
 ```
 
-## How excluded_patterns works
-Each string in `excluded_patterns` is searched for anywhere in the file path —
-if found, the frame is skipped. This makes it easy to exclude entire parts
-of a project with a single entry:
+### 2. Cross-Platform Path Normalization
+Paths on Windows use backslashes (`\\`), while Unix uses forward slashes (`/`).
+The string search `p in normalized_path` would fail across platforms without normalization:
+
+**Without normalization:**
+```
+excluded_patterns = ("mylib/utils",)
+frame.filename = "C:\\\\Users\\\\foo\\\\mylib\\\\utils\\\\helper.py"
+
+p = "mylib/utils"
+p in "C:\\\\Users\\\\foo\\\\mylib\\\\utils\\\\helper.py"
+# → False ✗ (searched string contains "/" but path has "\\\\")
+```
+
+**With normalization (using `Path(p).as_posix()`):**
+```
+excluded = set(Path(p).as_posix() for p in ("mylib/utils",))
+# → {"mylib/utils"}
+
+normalized_path = Path(frame.filename).as_posix()
+# → "C:/Users/foo/mylib/utils/helper.py"
+
+"mylib/utils" in "C:/Users/foo/mylib/utils/helper.py"
+# → True ✓
+```
+
+**Key detail:** `as_posix()` converts backslashes to forward slashes, making
+matching consistent. It leaves non-path characters unchanged (like `<`, `@`, etc.).
+
+### 3. The "Fallout" Mechanism (Safety Net)
+The variable `final_frame` is updated in every iteration *before* the 
+exclusion check:
+
 ```python
-excluded_patterns = ("simple_exception",)
-# skips any frame whose path contains "simple_exception"
+for frame in stack[1:]:
+    final_frame = frame  # ← Always update, even if frame is excluded
+
+    if not any(p in normalized_path for p in excluded):
+        valid_count += 1
+        if valid_count == expected_frames:
+            break  # Target found → final_frame is the correct one
 ```
 
-Internally, `excluded_patterns` is merged with `_ALWAYS_EXCLUDED` — a
-module-level constant that always skips Python's dynamic frames
-(`<string>`, `<frozen importlib>`, etc.) whose paths start with `<`.
-The caller does not need to handle these technical frames manually.
+If the loop finds the target: `final_frame` is set to the correct frame,
+loop breaks, function returns it.
 
-## Why there is no input validation
+If the loop exhausts the stack without reaching `expected_frames`:
+- All frames were examined, `final_frame` is the last one (usually the entry point)
+- Function returns `final_frame` as a fallback
+
+**Why this matters for library diagnostics:**
+When this function is used inside a library to report errors, the fallback
+ensures that even if all non-excluded frames are exhausted, the last frame
+examined (often the library's entry point) is still returned. This provides
+valuable context: it shows *where* in the library stack the diagnostic was
+invoked, even if the actual user code is not present (e.g., in REPL sessions
+or when the library is called from C extensions).
+
+Example:
+```
+Stack:
+0  extract_caller_info()
+1  library.error_handler()       ← excluded
+2  library.validate()            ← excluded
+3  library.process()             ← excluded
+(stack exhausted, expected_frames=5 not reached)
+
+final_frame = library.process (frame 3)
+# Even though no valid user frame was found, returning frame 3 tells the
+# developer: "The library last executed here when it encountered the error"
+```
+
+## Parameters
+
+### `expected_frames` (int, default=1)
+The ordinal position of the desired valid (non-excluded) frame.
+- `1` = first user frame
+- `2` = caller of the first user frame
+- `3` = caller's caller, etc.
+
+Useful for call-chain tracing through user code without library noise.
+
+### `excluded_patterns` (tuple, default=())
+Strings that, if found anywhere in a file path, cause that frame to be skipped.
+Merged with `_ALWAYS_EXCLUDED` at runtime.
+
+Typically contains the library's root path or identifier:
+```python
+excluded_patterns = ("mylib", "simplibs")
+extract_caller_info(expected_frames=1, excluded_patterns=excluded_patterns)
+```
+
+## Why No Input Validation
+
 This function is a **diagnostic utility** — its core rule is:
 *it must never be the cause of a program crash.*
 
-It would be paradoxical for a function designed for diagnostics to raise
-errors itself. For this reason there is no explicit validation —
-`try/except Exception` catches everything, including badly typed arguments,
-and the function degrades gracefully to `None`.
+It would be paradoxical for a function designed for diagnostics to raise 
+errors itself. For this reason, there is no explicit validation:
+- No type checking on `expected_frames` or `excluded_patterns`
+- No assertions or guards
+- A global `try/except Exception` catches everything
+
+The function degrades gracefully to `None` on any error (including bad input):
 ```python
-extract_caller_info(skip_frames="hello")
-# → "hello" + 1 → TypeError → caught → returns None
+extract_caller_info(expected_frames="hello")
+# → TypeError caught → returns None
 ```
 
-## Why there is no fallback parameter
-Fallback handling is the caller's responsibility, not the function's.
-`None` as a return value on failure is sufficient — the caller can act on it:
+## Why There Is No Fallback Parameter
+
+Fallback handling is the caller's responsibility. `None` as a return value 
+on failure is sufficient — the caller can act on it:
 ```python
 result = extract_caller_info(...) or MY_FALLBACK
 ```
 
-## Why there is no silence or validate parameter
-- `silence` would imply the function can raise — which contradicts its nature.
-- `validate` would mean intentionally throwing exceptions — same problem.
-- Anyone unsure about their inputs should validate them before calling,
-  not through the function itself.
+The "fallout" mechanism (always returning the last frame examined, never `None`
+due to shallow stack) is **not** configurable because it is a best-practice
+default for diagnostics: provide *something* useful rather than silence.
+
+## Performance Notes
+- Single pass through stack ✓
+- `context=0` avoids loading source code ✓
+- Early `break` when target found ✓
+- Path normalization via `Path().as_posix()` is O(n) where n = path length ✓
+- No list comprehension filtering overhead ✓
 
 ## Notes
-- Python's dynamic frames (paths containing `<`) are always skipped.
-- `context=0` in `inspect.stack()` is a performance optimisation — it does
-  not load source code.
-- This function has no dependencies on any library — it can be used anywhere.
-- The `line` value in the output dictionary is an `int`; all other values are `str`.
+- Python's dynamic frames (paths containing `<`) are always excluded via `_ALWAYS_EXCLUDED`
+- The library automatically excludes its own frames via the hardcoded 
+  `"simplibs/introspection"` pattern
+- This function has no external dependencies — it can be used anywhere
+- The `line` value in the output dictionary is an `int`; all other values are `str`
+- Return value is `None` only on exceptions during stack inspection, 
+  not when the stack is shallow or filters are too aggressive
 """
