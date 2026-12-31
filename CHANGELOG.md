@@ -5,6 +5,22 @@ All notable changes to `simplibs-introspection` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-31
+
+Final release. Active development has ended.
+
+### Changed
+- README, package metadata and internal notes now state that this is a standalone
+  experimental project outside the current `simplibs` catalogue.
+- Build requirement raised to `setuptools>=77.0`, needed for the `license = "MIT"` form.
+- No functional changes to `extract_caller_info()`.
+
+### Documentation
+- Added a note on frame counting: `expected_frames=1` returns the function
+  containing the call when called directly from user code.
+
+---
+
 ## [0.2.0] - 2026-04-12
 
 ### Changed

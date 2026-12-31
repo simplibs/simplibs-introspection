@@ -1,12 +1,20 @@
 # simplibs-introspection
 
-> **Find what you're looking for in the call stack — safely.**
+> ⚠️ **Active development of this project has ended.**
 >
-> Diagnostic tools that inspect the runtime state without crashing your program. Perfect for logging, error handling, and defensive architecture.
+> `simplibs-introspection` is a standalone experimental project. It is **not part
+> of the current catalogue of official `simplibs` libraries**, and no further
+> features, fixes or releases are planned.
+>
+> No direct replacement has been designated. Released versions remain available
+> for existing users, and the code is kept as a historical record.
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Licence](https://img.shields.io/badge/licence-MIT-green)
-![PyPI](https://img.shields.io/pypi/v/simplibs-introspection)
+![Status](https://img.shields.io/badge/status-discontinued-red)
+
+**Find what you're looking for in the call stack — safely.** A diagnostic tool
+that inspects the call stack without crashing your program.
 
 ```python
 from simplibs.introspection import extract_caller_info
@@ -36,6 +44,12 @@ pip install simplibs-introspection
 ---
 
 ## Quick Start
+
+> **Note on frame counting:** `expected_frames=1` returns the first frame that
+> is not excluded. When you call the function directly from your own code, that
+> is **the function containing the call**, not its caller. To get the caller,
+> use `expected_frames=2`, or exclude your own module with `excluded_patterns`.
+> Some examples and comments below describe this inaccurately.
 
 ### Level 1: "Who called me?"
 
@@ -346,28 +360,6 @@ Paths are normalized via `Path().as_posix()`, which converts Windows backslashes
 # Unix path:    /home/user/mylib/utils/helper.py → unchanged
 # Match result: ✓ Both match
 ```
-
----
-
-## About simplibs
-
-`simplibs-introspection` is part of the **simplibs** ecosystem — a collection of small, self-contained Python libraries.
-
-### Philosophy
-
-**Dyslexia-friendly** — minimize mental load. Atomize code into self-contained units, name things after what they do, explain *why* not just *what*.
-
-**Programmer's zen** — nothing missing, nothing superfluous. Better to go slowly and correctly than quickly with mistakes. Gradual refinement towards crystallization.
-
-**Defensive style** — anticipate failure modes. Degrade gracefully, never raise unexpected errors.
-
-**Minimalism** — find the shortest path to the goal, but leave nothing out. Each file has one responsibility.
-
-**Code as craft** — code is a small work of art. Optimize for the reader.
-
-### Designed for expansion
-
-Currently `simplibs-introspection` offers stack frame inspection. As the ecosystem grows, additional introspection tools (call graph analysis, runtime state snapshots, etc.) may be added while keeping the same defensive philosophy.
 
 ---
 

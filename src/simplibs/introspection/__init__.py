@@ -1,3 +1,6 @@
+"""
+DISCONTINUED: standalone experimental project, no longer actively developed.
+"""
 from .stack_frames import extract_caller_info
 
 
@@ -8,7 +11,7 @@ _DESIGN_NOTES = """
 # simplibs/introspection
 
 ## Contents
-Diagnostic and structural inspection tools for the simplibs ecosystem.
+Standalone experimental diagnostic tools. Active development has ended.
 Focuses on safe, non-crashing introspection of the runtime environment.
 
 | Name                  | Category | Description                               |

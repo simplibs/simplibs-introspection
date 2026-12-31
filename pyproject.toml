@@ -1,11 +1,11 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "simplibs-introspection"
-version = "0.2.0"
-description = "Introspection and stack-walking utilities for the simplibs ecosystem."
+version = "0.2.1"
+description = "DISCONTINUED experimental call-stack inspection utility."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -13,12 +13,11 @@ keywords = [
     "introspection",
     "stack-trace",
     "caller-info",
-    "simplibs",
     "developer-tools",
     "debugging",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 7 - Inactive",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
